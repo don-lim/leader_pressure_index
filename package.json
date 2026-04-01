@@ -6,7 +6,8 @@
   "main": "src/index.js",
   "scripts": {
     "start": "node src/index.js",
-    "dev": "nodemon src/index.js"
+    "dev": "nodemon src/index.js",
+    "collect": "node src/index.js --collect-only"
   },
   "dependencies": {
     "axios": "^1.7.0",
