@@ -3,15 +3,12 @@ import cors from "cors";
 import cron from "node-cron";
 import axios from "axios";
 import * as cheerio from "cheerio";
-import RSSParser from "rss-parser";
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import dotenv from "dotenv";
 
 dotenv.config();
-
-const rssParser = new RSSParser();
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -217,34 +214,6 @@ async function fetchGasPrice() {
   return await fetchGasPriceScrape();
 }
 
-async function fetchApprovalFromRSS() {
-  const feeds = [
-    "https://rss.nytimes.com/services/xml/rss/nyt/Politics.xml",
-    "https://fivethirtyeight.com/politics/feed/",
-    "https://www.realclearpolitics.com/rss.xml",
-    "https://rss.cnn.com/rss/cnn_allpolitics.rss",
-  ];
-
-  for (const feedUrl of feeds) {
-    try {
-      const feed = await rssParser.parseURL(feedUrl);
-      for (const item of feed.items) {
-        const text = `${item.title || ""} ${item.contentSnippet || item.content || item.summary || ""}`;
-        const match = text.match(/approval(?: rating)?[^\d]*(\d{1,3}(?:\.\d+)?)\s*(?:%|percent)/i);
-        if (match) {
-          const value = parseFloat(match[1]);
-          if (!Number.isNaN(value)) {
-            return { source: `rss:${feedUrl}`, latest: value, monthlyChange: null };
-          }
-        }
-      }
-    } catch (e) {
-      console.warn(`RSS approval fetch failed for ${feedUrl}`, e.message);
-    }
-  }
-  return null;
-}
-
 async function fetchApprovalRating() {
   const override = process.env.TRUMP_APPROVAL_OVERRIDE;
   if (override) {
@@ -290,9 +259,6 @@ async function fetchApprovalRating() {
       console.warn(`Approval rating source failed ${url}`, e.message);
     }
   }
-
-  const rss = await fetchApprovalFromRSS();
-  if (rss) return rss;
 
   return null;
 }

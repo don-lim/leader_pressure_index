@@ -45,7 +45,7 @@ Real-time Trump Pressure Index engine.
 - If API keys are missing (FRED, EIA), the app enters scrape mode and pulls data from public HTML sources:
   - FRED series page scrape when FRED API key is absent or failing;
   - AAA gas price page scrape when EIA API key is absent or failing.
-- Approval rating priority: `TRUMP_APPROVAL_OVERRIDE` env > 538 CSV (if available) > RSS parsing (NYT, FiveThirtyEight, RealClearPolitics, CNN) > null.
+- Approval rating priority: `TRUMP_APPROVAL_OVERRIDE` env > 538 CSV (if available) > null.
 - Each record now includes `timestampET` in America/New_York and latest index description.
 - API `/api/index` includes `pressureLevel` (low/medium/high) and `trend` (`up`/`down`/`flat`) with explanation.
 - `GEOPOLITICAL_TENSION`, `TRADE_WAR`, `ELECTION_SHOCK` are boolean flags (`true`/`false`) used as amplifiers in the index formula.
