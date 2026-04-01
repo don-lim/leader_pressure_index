@@ -48,6 +48,12 @@ coverage.xml
 *.cover
 *.py.cover
 .hypothesis/
+
+# Node
+node_modules/
+.env
+data/
+.DS_Store
 .pytest_cache/
 cover/
 

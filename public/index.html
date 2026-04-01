@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Trump Pressure Index</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/date-fns@2.29.3/index.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns@2.0.1/dist/chartjs-adapter-date-fns.bundle.min.js"></script>
+    <style>
+      * { box-sizing: border-box; }
+      body { font-family: Inter, system-ui, sans-serif; margin: 16px; background: #f7f8fb; color: #111; }
+      .card { border-radius: 14px; background: #fff; box-shadow: 0 14px 32px rgba(0,0,0,.08); padding: 16px; max-width: 1200px; margin: 0 auto; }
+      h1 { color: #1f2d4b; font-size: 24px; margin: 0 0 8px 0; }
+      h2 { margin-top: 18px; font-size: 18px; }
+      p { font-size: 14px; }
+      .metric { margin: 8px 0; font-size: 14px; }
+      .chip { display: inline-flex; font-size: 11px; padding: 4px 6px; border-radius: 999px; margin-right: 4px; margin-bottom: 4px; background: #e5ecef; color: #364852; }
+      .bar-back { width: 100%; height: 24px; background: #e9edf7; border-radius: 999px; margin-top: 4px; }
+      .bar-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg,#ff4c4c,#f98c81); }
+      .table-wrapper { overflow-x: auto; margin-top: 14px; }
+      table { width: 100%; border-collapse: collapse; margin-top: 0; min-width: 500px; }
+      th, td { border: 1px solid #e9edf5; text-align: left; padding: 8px; font-size: 12px; }
+      th { background: #f2f5fb; }
+      #loading { margin: 16px 0; }
+      .chart-container { margin: 20px 0; height: 300px; }
+      .status-high { color: #d32f2f; }
+      .status-medium { color: #f57c00; }
+      .status-low { color: #388e3c; }
+      .toggle-buttons { display: flex; gap: 8px; margin: 12px 0; }
+      .toggle-btn { padding: 8px 16px; border: 1px solid #d0d0d0; background: #f5f5f5; border-radius: 6px; cursor: pointer; font-size: 13px; transition: all 0.2s; }
+      .toggle-btn.active { background: #ff4c4c; color: white; border-color: #ff4c4c; }
+      .toggle-btn:hover { background: #e8e8e8; }
+      .toggle-btn.active:hover { background: #e63939; }
+
+      @media (max-width: 768px) {
+        body { margin: 12px; }
+        .card { padding: 12px; }
+        h1 { font-size: 20px; }
+        h2 { font-size: 16px; margin-top: 14px; }
+        p { font-size: 13px; }
+        .metric { font-size: 13px; margin: 6px 0; }
+        .chip { font-size: 10px; padding: 3px 5px; margin-right: 3px; }
+        .chart-container { height: 250px; margin: 16px 0; }
+        th, td { padding: 6px; font-size: 11px; }
+      }
+
+      @media (max-width: 480px) {
+        body { margin: 8px; }
+        .card { padding: 10px; }
+        h1 { font-size: 18px; }
+        h2 { font-size: 14px; margin-top: 12px; }
+        p { font-size: 12px; }
+        .metric { font-size: 12px; margin: 4px 0; }
+        .chip { font-size: 9px; padding: 2px 4px; margin-right: 2px; }
+        .chart-container { height: 200px; margin: 12px 0; }
+        th, td { padding: 4px; font-size: 10px; }
+        table { min-width: 600px; }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <h1>Trump Pressure Index (Realtime)</h1>
+      <p>Updated hourly at the top of every hour ET. Source: multiple public feeds.</p>
+      <div id="loading">Loading data...</div>
+      <div id="panic" style="display:none;">
+        <h2>Index status</h2>
+        <div class="metric"><strong>Index value:</strong> <span id="indexValue"></span> / 100 (<span id="pressureLevel"></span>)</div>
+        <div class="bar-back"><div id="barFill" class="bar-fill" style="width:0%;"></div></div>
+        <div class="metric" id="timing"></div>
+        <div id="source" class="metric"></div>
+        <div class="metric"><strong>Trend:</strong> <span id="trend"></span></div>
+
+        <h2>Pressure Index History</h2>
+        <div class="toggle-buttons">
+          <button class="toggle-btn active" onclick="switchChartView(event, 'hourly')">Hourly</button>
+          <button class="toggle-btn" onclick="switchChartView(event, 'daily')">Daily</button>
+        </div>
+        <div class="chart-container">
+          <canvas id="pressureChart"></canvas>
+        </div>
+
+        <h2>Core indicators</h2>
+        <div id="indicators"></div>
+
+        <h2>Pressure history (latest 240 hours)</h2>
+        <div class="table-wrapper">
+          <table>
+            <thead><tr><th>Timestamp</th><th>Index</th><th>S&P %</th><th>Yield</th><th>Inflation</th><th>Gas</th><th>Approval Δ</th></tr></thead>
+            <tbody id="history"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+    <script>
+      let pressureChart;
+      let currentChartView = 'hourly';
+      let rawHistory = [];
+
+      function formatTime(timestampET, timestamp) {
+        if (timestampET) {
+          // Remove seconds from timestampET (format: "MM/DD/YYYY, HH:MM:SS EDT")
+          return timestampET.replace(/:\d{2} /, ' ');
+        } else {
+          const date = new Date(timestamp);
+          return date.toLocaleDateString() + ' ' + date.toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'});
+        }
+      }
+
+      function formatTimeOnly(timestampET, timestamp) {
+        if (timestampET) {
+          // Extract time part and remove seconds: "MM/DD/YYYY, HH:MM:SS EDT" -> "HH:MM EDT"
+          const parts = timestampET.split(', ');
+          if (parts.length === 2) {
+            const timePart = parts[1].split(':');
+            if (timePart.length >= 2) {
+              return timePart[0] + ':' + timePart[1] + ' ' + timePart[2].split(' ')[1];
+            }
+          }
+          return timestampET;
+        } else {
+          const date = new Date(timestamp);
+          return date.toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'});
+        }
+      }
+
+      function getPressureLevelClass(level) {
+        switch(level) {
+          case 'high': return 'status-high';
+          case 'medium': return 'status-medium';
+          case 'low': return 'status-low';
+          default: return '';
+        }
+      }
+
+      function aggregateDailyData(history) {
+        if (!history || history.length === 0) return [];
+        
+        const dailyMap = {};
+        const reversed = history.slice().reverse();
+        
+        reversed.forEach(entry => {
+          const date = new Date(entry.timestamp);
+          const dayKey = date.toISOString().split('T')[0];
+          
+          if (!dailyMap[dayKey]) {
+            dailyMap[dayKey] = {
+              values: [],
+              timestamp: new Date(dayKey + 'T00:00:00Z'),
+              entry: entry
+            };
+          }
+          dailyMap[dayKey].values.push(entry.computed.value);
+        });
+
+        return Object.values(dailyMap).map(day => ({
+          x: day.timestamp,
+          y: day.values.length > 0 ? day.values.reduce((a, b) => a + b) / day.values.length : 0
+        })).reverse();
+      }
+
+      function calculateTrend(history, hoursBack) {
+        if (!history || history.length < 2) return 'Insufficient data';
+        
+        const now = new Date(history[0].timestamp);
+        const cutoffTime = new Date(now.getTime() - hoursBack * 60 * 60 * 1000);
+        
+        const recentEntries = history.filter(entry => new Date(entry.timestamp) >= cutoffTime);
+        
+        if (recentEntries.length < 2) return 'Insufficient data';
+        
+        const oldest = recentEntries[recentEntries.length - 1].computed.value;
+        const newest = recentEntries[0].computed.value;
+        const change = newest - oldest;
+        const pctChange = ((change / oldest) * 100).toFixed(2);
+        
+        if (change > 1) {
+          return `📈 +${change.toFixed(2)} pts (+${pctChange}%) - Pressure increasing`;
+        } else if (change < -1) {
+          return `📉 ${change.toFixed(2)} pts (${pctChange}%) - Pressure decreasing`;
+        } else {
+          return `➡️ Stable (±${Math.abs(change).toFixed(2)} pts)`;
+        }
+      }
+
+      function switchChartView(event, view) {
+        currentChartView = view;
+        updateChart(rawHistory);
+        
+        // Update button states
+        document.querySelectorAll('.toggle-btn').forEach(btn => btn.classList.remove('active'));
+        event.currentTarget.classList.add('active');
+        
+        // Update trend display
+        const trendEl = document.getElementById('trend');
+        const hoursBack = view === 'hourly' ? 12 : 48;
+        trendEl.innerText = calculateTrend(rawHistory, hoursBack);
+      }
+
+      async function refresh() {
+        const res = await fetch('/api/index');
+        const data = await res.json();
+        document.getElementById('loading').style.display = 'none';
+        document.getElementById('panic').style.display = 'block';
+        const latest = data.latest;
+        if (!latest) { document.getElementById('indexValue').innerText = 'N/A'; return; }
+
+        rawHistory = data.history;
+
+        document.getElementById('indexValue').innerText = latest.computed.value.toFixed(2);
+        document.getElementById('barFill').style.width = latest.computed.value + '%';
+        document.getElementById('timing').innerHTML = `<strong>As of:</strong> ${formatTimeOnly(latest.timestampET, latest.timestamp)}`;
+        document.getElementById('source').innerHTML = `<span class="chip">Geopolitics:${latest.flags.geopolitics ? 'HIGH':'normal'}</span><span class="chip">Trade:${latest.flags.trade ? 'HIGH':'normal'}</span><span class="chip">Election shock:${latest.flags.electionShock ? 'HIGH':'normal'}</span>`;
+
+        const pressureLevelEl = document.getElementById('pressureLevel');
+        pressureLevelEl.innerText = data.pressureLevel || 'unknown';
+        pressureLevelEl.className = getPressureLevelClass(data.pressureLevel);
+
+        const trendEl = document.getElementById('trend');
+        const hoursBack = currentChartView === 'hourly' ? 12 : 48;
+        trendEl.innerText = calculateTrend(data.history, hoursBack);
+
+        // Update chart
+        updateChart(data.history);
+
+        const indicators = [
+          ['S&P 500 move', latest.sp500?.pctChange != null ? latest.sp500.pctChange.toFixed(2) + '%' : 'N/A'],
+          ['T-bill 3m', latest.tbill ?? 'N/A'],
+          ['1y inflation exp', latest.inflation ?? 'N/A'],
+          ['Gas price $', latest.gas ?? 'N/A'],
+          ['Approval 30d Δ', latest.approval?.monthlyChange != null ? latest.approval.monthlyChange.toFixed(2) + ' pts' : 'N/A']
+        ];
+
+        document.getElementById('indicators').innerHTML = indicators.map(i => `<div class="metric"><strong>${i[0]}:</strong> ${i[1]}</div>`).join('');
+
+        const historyRows = data.history.slice(0, 240).map(row => {
+          return `<tr><td>${formatTime(row.timestampET, row.timestamp)}</td><td>${row.computed.value.toFixed(2)}</td><td>${row.sp500?.pctChange?.toFixed(2) ?? 'N/A'}</td><td>${row.tbill ?? 'N/A'}</td><td>${row.inflation ?? 'N/A'}</td><td>${row.gas ?? 'N/A'}</td><td>${row.approval?.monthlyChange?.toFixed(2) ?? 'N/A'}</td></tr>`;
+        }).join('');
+        document.getElementById('history').innerHTML = historyRows;
+      }
+
+      function updateChart(history) {
+        const ctx = document.getElementById('pressureChart').getContext('2d');
+
+        if (pressureChart) {
+          pressureChart.destroy();
+        }
+
+        let chartData;
+        if (currentChartView === 'daily') {
+          chartData = aggregateDailyData(history);
+        } else {
+          chartData = history.slice().reverse().map(entry => ({
+            x: new Date(entry.timestamp),
+            y: entry.computed.value
+          }));
+        }
+
+        pressureChart = new Chart(ctx, {
+          type: 'line',
+          data: {
+            datasets: [{
+              label: 'Trump Pressure Index',
+              data: chartData,
+              borderColor: '#ff4c4c',
+              backgroundColor: 'rgba(255, 76, 76, 0.1)',
+              borderWidth: 2,
+              fill: true,
+              tension: 0.4,
+              pointRadius: 4,
+              pointHoverRadius: 6
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            scales: {
+              x: {
+                type: 'time',
+                time: {
+                  displayFormats: {
+                    minute: 'MMM dd HH:mm',
+                    hour: 'MMM dd HH:mm',
+                    day: 'MMM dd',
+                    month: 'MMM yyyy'
+                  },
+                  timezone: 'America/New_York'
+                },
+                ticks: {
+                  callback: function(value, index, values) {
+                    const date = new Date(value);
+                    if (currentChartView === 'daily') {
+                      return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+                    } else {
+                      return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) + ' ' + 
+                             date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false });
+                    }
+                  }
+                },
+                title: {
+                  display: true,
+                  text: 'Time (ET)'
+                }
+              },
+              y: {
+                beginAtZero: true,
+                max: 100,
+                title: {
+                  display: true,
+                  text: 'Pressure Index'
+                },
+                grid: {
+                  color: 'rgba(0,0,0,0.1)'
+                }
+              }
+            },
+            plugins: {
+              legend: {
+                display: true,
+                position: 'top'
+              },
+              tooltip: {
+                callbacks: {
+                  label: function(context) {
+                    return `Pressure Index: ${context.parsed.y.toFixed(2)}`;
+                  }
+                }
+              }
+            }
+          }
+        });
+      }
+
+      refresh();
+      setInterval(refresh, 1000 * 60 * 2);
+    </script>
+  </body>
+</html>
