@@ -1,0 +1,46 @@
+name: Scheduled Pressure Index collection
+
+on:
+  schedule:
+    - cron: '0 * * * *'
+  workflow_dispatch: {}
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+          cache: 'npm'
+
+      - run: npm ci
+
+      - name: Run one-shot pressure index collection
+        run: npm run collect
+        env:
+          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
+          EIA_API_KEY: ${{ secrets.EIA_API_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          GEOPOLITICAL_TENSION: ${{ secrets.GEOPOLITICAL_TENSION }}
+          TRADE_WAR: ${{ secrets.TRADE_WAR }}
+          ELECTION_SHOCK: ${{ secrets.ELECTION_SHOCK }}
+
+      - name: Commit updated history data
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/history.json
+          if git diff --cached --quiet -- data/history.json; then
+            echo "No history changes to commit."
+          else
+            git commit -m "Update pressure index history from scheduled GitHub action"
+            git push
+          fi
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -18,6 +18,7 @@ const TELEGRAM_BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN;
 const TELEGRAM_CHAT_ID = process.env.TELEGRAM_CHAT_ID;
 const FRED_API_KEY = process.env.FRED_API_KEY;  // optional
 const EIA_API_KEY = process.env.EIA_API_KEY;  // optional
+const RUN_ONCE = process.argv.includes("--collect-only") || process.env.RUN_ONCE === "true";
 
 const HISTORY_PATH = path.join(__dirname, "../data/history.json");
 
@@ -394,8 +395,10 @@ async function triggerCycle() {
   try {
     const payload = await collectPressureData();
     console.info("Index generated", payload.computed.value);
+    return payload;
   } catch (e) {
     console.error("Cycle failed", e.message);
+    throw e;
   }
 }
 
@@ -422,15 +425,32 @@ app.get("/api/trigger", async (req, res) => {
 });
 
 const scheduleString = "0 * * * *";
-cron.schedule(scheduleString, () => {
-  triggerCycle();
-}, {
-  timezone: "America/New_York",
-});
 
-// First run on server start
-triggerCycle();
+async function startServer() {
+  cron.schedule(scheduleString, () => {
+    triggerCycle().catch((e) => console.error("Scheduled cycle error:", e));
+  }, {
+    timezone: "America/New_York",
+  });
 
-app.listen(PORT, () => {
-  console.log(`Leader Pressure Index service listening on port ${PORT}`);
-});
+  // First run on server start
+  triggerCycle().catch((e) => console.error("Initial cycle error:", e));
+
+  app.listen(PORT, () => {
+    console.log(`Leader Pressure Index service listening on port ${PORT}`);
+  });
+}
+
+if (RUN_ONCE) {
+  console.log("Starting one-shot collection mode.");
+  try {
+    await triggerCycle();
+    console.log("One-shot collection completed.");
+    process.exit(0);
+  } catch (e) {
+    console.error("One-shot collection failed.", e.message);
+    process.exit(1);
+  }
+} else {
+  await startServer();
+}

@@ -40,6 +40,10 @@ Real-time Trump Pressure Index engine.
 - GET `/api/index`: returns latest value and history.
 - GET `/api/trigger`: run collection manually.
 
+## GitHub Actions
+- A scheduled workflow can run hourly and persist updated `data/history.json` back to the repository.
+- Use `npm run collect` or `node src/index.js --collect-only` for a one-shot collection run in CI.
+
 ## Notes
 - If any API is unavailable, system continues with available inputs and writes partial reading.
 - If API keys are missing (FRED, EIA), the app enters scrape mode and pulls data from public HTML sources:
